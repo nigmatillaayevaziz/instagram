@@ -600,6 +600,7 @@ import { userApi } from '@/entities/user'
 import { api } from '@/shared/api/instance'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
+const VIEWED_STORIES_KEY = 'instagram_viewed_story_ids'
 
 const getFileUrl = (url: any) => {
   if (!url || typeof url !== 'string' || url.trim() === '') return ''
@@ -634,7 +635,7 @@ interface StoryItem {
   author: { _id: string; username: string; avatar?: string }
   media: { url: string; type: 'image' | 'video' }
   caption?: string
-  viewers?: string[]
+  viewers?: any[]
   createdAt?: string
 }
 
@@ -645,6 +646,20 @@ const getArrayFromResponse = (data: any) => {
   if (Array.isArray(data?.storyGroups)) return data.storyGroups
   if (Array.isArray(data?.users)) return data.users
   return []
+}
+
+const readViewedStories = () => {
+  try {
+    const saved = localStorage.getItem(VIEWED_STORIES_KEY)
+    const parsed = saved ? JSON.parse(saved) : []
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+const writeViewedStories = (ids: string[]) => {
+  localStorage.setItem(VIEWED_STORIES_KEY, JSON.stringify(Array.from(new Set(ids))))
 }
 
 const normalizeStoryItem = (item: any): StoryItem | null => {
@@ -714,14 +729,19 @@ export default function FeedPage() {
   const [viewerIndex, setViewerIndex] = useState(0)
   const [uploadingStory, setUploadingStory] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [viewedStoryIds, setViewedStoryIds] = useState<string[]>(() => readViewedStories())
   const [likedPosts, setLikedPosts] = useState<string[]>([])
   const [savedPosts, setSavedPosts] = useState<string[]>([])
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
+  const [heartPostId, setHeartPostId] = useState('')
 
   // Comment modal
   const [commentPost, setCommentPost] = useState<Post | null>(null)
   const [commentText, setCommentText] = useState('')
   const [commentLoading, setCommentLoading] = useState(false)
+  const [storyReplyText, setStoryReplyText] = useState('')
+  const [toastMessage, setToastMessage] = useState('')
+  const [storyViewersOpen, setStoryViewersOpen] = useState(false)
 
   // Post menu (Follow, Block, etc)
   const [postMenuOpen, setPostMenuOpen] = useState<string | null>(null)
@@ -827,6 +847,9 @@ export default function FeedPage() {
     if (group.stories.length === 0) return
     setViewerGroup(group)
     setViewerIndex(0)
+    const nextViewed = [...viewedStoryIds, group.stories[0]._id]
+    setViewedStoryIds(Array.from(new Set(nextViewed)))
+    writeViewedStories(nextViewed)
     try {
       await api.post(`/stories/${group.stories[0]._id}/view`)
     } catch (err) {
@@ -844,6 +867,9 @@ export default function FeedPage() {
     const nextIndex = viewerIndex + 1
     if (nextIndex < viewerGroup.stories.length) {
       setViewerIndex(nextIndex)
+      const nextViewed = [...viewedStoryIds, viewerGroup.stories[nextIndex]._id]
+      setViewedStoryIds(Array.from(new Set(nextViewed)))
+      writeViewedStories(nextViewed)
       try {
         await api.post(`/stories/${viewerGroup.stories[nextIndex]._id}/view`)
       } catch (err) {
@@ -866,6 +892,22 @@ export default function FeedPage() {
     } catch (err) {
       console.error("Story o'chirishda xatolik:", err)
     }
+  }
+
+  const showToast = (message: string) => {
+    setToastMessage(message)
+    window.setTimeout(() => setToastMessage(''), 1800)
+  }
+
+  const handleStoryReaction = (reaction: string) => {
+    if (!viewerGroup) return
+    showToast(`${reaction} sent`)
+  }
+
+  const handleStoryReply = () => {
+    if (!storyReplyText.trim()) return
+    setStoryReplyText('')
+    showToast('Reply sent')
   }
 
   // Like/Unlike
@@ -918,6 +960,12 @@ export default function FeedPage() {
       localStorage.setItem('saved_posts_status', JSON.stringify(Array.from(savedMap.entries())))
       console.error('Save xatolik:', err)
     }
+  }
+
+  const handleDoubleTapLike = (postId: string, isLiked: boolean) => {
+    setHeartPostId(postId)
+    window.setTimeout(() => setHeartPostId(''), 900)
+    if (!isLiked) handleLikePost(postId)
   }
 
   // Delete post
@@ -1010,13 +1058,19 @@ export default function FeedPage() {
   }
 
   return (
-    <div className="flex justify-center gap-38 px-6 py-6 bg-[#0d0f12] min-h-screen">
-      <div className="w-full max-w-[470px]">
+    <div className="flex justify-center gap-38 px- py-6 bg-[#0d0f12] min-h-screen overflow-x-hidden max-md:block max-md:px-0 max-md:py-3">
+      {toastMessage && (
+        <div className="fixed left-1/2 top-5 z-[120] -translate-x-1/2 rounded-lg bg-[#262626] px-4 py-2 text-[13px] text-white shadow-lg">
+          {toastMessage}
+        </div>
+      )}
+      <div className="w-full max-w-[470px] max-md:mx-auto max-md:max-w-none max-md:px-3">
         {/* Stories */}
         <div className="-ml-[50px] pb-3">
           <div className="flex gap-4 pb-4 mb-4 overflow-x-auto scrollbar-hide w-[590px] flex-nowrap">
             {stories.map((s) => {
               const hasStory = s.stories.length > 0
+              const isViewed = hasStory && s.stories.every(story => viewedStoryIds.includes(story._id))
               return (
               <div
                 key={s.id}
@@ -1029,7 +1083,7 @@ export default function FeedPage() {
                   }
                 }}
               >
-                <div className={`w-21 h-21 rounded-full p-[3px] ${hasStory ? 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]' : 'bg-[#363636]'}`}>
+                <div className={`w-21 h-21 rounded-full p-[3px] ${hasStory ? (isViewed ? 'bg-[#3a3a3a]' : 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]') : 'bg-[#363636]'}`}>
                   <div className="w-full h-full rounded-full bg-[#1a1a1a] p-[1px]">
                     <div className="w-full h-full rounded-full overflow-hidden bg-[#262626] flex items-center justify-center">
                       {s.avatar ? (
@@ -1153,7 +1207,15 @@ export default function FeedPage() {
                   </div>
 
                   {/* Post Media */}
-                  <div className="w-[450px] h-[570px] bg-black rounded-[10px] overflow-hidden flex items-center justify-center">
+                  <div
+                    onDoubleClick={() => {
+                      handleDoubleTapLike(post._id, isLiked)
+                    }}
+                    className="relative w-[450px] h-[570px] bg-black rounded-[10px] overflow-hidden flex items-center justify-center"
+                  >
+                    {heartPostId === post._id && (
+                      <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 insta-heart-pop text-[105px] drop-shadow-2xl">❤️</div>
+                    )}
                     {mediaUrl && mediaItem?.type === 'video' ? (
                       <video src={mediaUrl} className="w-full h-full object-cover" controls />
                     ) : mediaUrl ? (
@@ -1320,14 +1382,19 @@ export default function FeedPage() {
 
               <div className="flex items-center gap-3">
                 {viewerGroup.isOwn && (
-                  <button onClick={() => handleDeleteStory(viewerGroup.stories[viewerIndex]._id)} className="text-white hover:opacity-70 transition">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
-                      <polyline points="3 6 5 6 21 6"></polyline>
-                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-                      <path d="M10 11v6"></path>
-                      <path d="M14 11v6"></path>
-                    </svg>
-                  </button>
+                  <>
+                    <button onClick={() => setStoryViewersOpen(true)} className="text-[12px] font-semibold text-white hover:opacity-70 transition">
+                      Seen by {viewerGroup.stories[viewerIndex].viewers?.length || 0}
+                    </button>
+                    <button onClick={() => handleDeleteStory(viewerGroup.stories[viewerIndex]._id)} className="text-white hover:opacity-70 transition">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                      </svg>
+                    </button>
+                  </>
                 )}
                 <button onClick={closeStoryViewer} className="text-white hover:opacity-70 transition">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
@@ -1353,13 +1420,70 @@ export default function FeedPage() {
             )}
 
             {viewerGroup.stories[viewerIndex].caption && (
-              <p className="absolute bottom-4 left-3 right-3 text-white text-[14px] z-20">
+              <p className="absolute bottom-24 left-3 right-3 text-white text-[14px] z-20">
                 {viewerGroup.stories[viewerIndex].caption}
               </p>
             )}
 
+            <div className="absolute bottom-4 left-3 right-3 z-30">
+              <div className="mb-3 flex justify-center gap-3">
+                {['❤️', '😂', '🔥', '👏', '😍'].map((reaction) => (
+                  <button
+                    key={reaction}
+                    onClick={() => handleStoryReaction(reaction)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 text-[20px] backdrop-blur transition hover:scale-110"
+                  >
+                    {reaction}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 rounded-full border border-white/40 bg-black/35 px-4 py-2 backdrop-blur">
+                <input
+                  value={storyReplyText}
+                  onChange={(e) => setStoryReplyText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleStoryReply() }}
+                  placeholder={`Reply to ${viewerGroup.isOwn ? 'your story' : viewerGroup.username}...`}
+                  className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder-white/70"
+                />
+                <button onClick={handleStoryReply} disabled={!storyReplyText.trim()} className="text-[13px] font-semibold text-[#0095f6] disabled:opacity-40">
+                  Send
+                </button>
+              </div>
+            </div>
+
             <button onClick={goPrevStory} className="absolute left-0 top-0 w-1/3 h-full z-10" />
             <button onClick={goNextStory} className="absolute right-0 top-0 w-1/3 h-full z-10" />
+          </div>
+        </div>
+      )}
+
+      {storyViewersOpen && viewerGroup && viewerGroup.stories[viewerIndex] && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65" onClick={() => setStoryViewersOpen(false)}>
+          <div className="flex max-h-[520px] w-[380px] flex-col overflow-hidden rounded-2xl bg-[#1c1c1c]" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[#2a2a2a] px-4 py-4">
+              <p className="text-[16px] font-semibold text-white">Viewers</p>
+              <button onClick={() => setStoryViewersOpen(false)} className="text-white hover:opacity-70">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              </button>
+            </div>
+            <div className="overflow-y-auto px-4 py-3">
+              {(viewerGroup.stories[viewerIndex].viewers || []).length === 0 ? (
+                <p className="py-8 text-center text-[14px] text-[#a8a8a8]">No viewers yet.</p>
+              ) : (
+                (viewerGroup.stories[viewerIndex].viewers || []).map((viewer: any, index: number) => {
+                  const name = typeof viewer === 'string' ? viewer : viewer?.username || viewer?.user?.username || 'user'
+                  const avatar = typeof viewer === 'string' ? '' : viewer?.avatar || viewer?.user?.avatar
+                  return (
+                    <div key={`${name}-${index}`} className="flex items-center gap-3 py-2">
+                      <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#333]">
+                        {avatar ? <img src={getFileUrl(avatar)} alt={name} className="h-full w-full object-cover" /> : <span className="text-[13px] font-bold">{name.charAt(0).toUpperCase()}</span>}
+                      </div>
+                      <p className="text-[14px] font-semibold text-white">{name}</p>
+                    </div>
+                  )
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

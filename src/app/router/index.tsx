@@ -111,6 +111,8 @@ const MessagesPage = lazy(() => import('@/pages/messages'))
 const NotificationsPage = lazy(() => import('@/pages/notifications'))
 const CreatePage = lazy(() => import('@/pages/create'))
 const ProfilePage  = lazy(() => import('@/pages/profile'))
+const PostPage = lazy(() => import('@/pages/post'))
+const HashtagPage = lazy(() => import('@/pages/hashtag'))
 const SettingsPage = lazy(() => import('@/pages/settings'))
 const LoginPage    = lazy(() => import('@/pages/login'))
 const RegisterPage = lazy(() => import('@/pages/register'))
@@ -133,6 +135,8 @@ export const router = createBrowserRouter([
           { path: PATHS.MESSAGES, element: <MessagesPage /> },
           { path: PATHS.NOTIFICATIONS, element: <NotificationsPage /> },
           { path: PATHS.CREATE, element: <CreatePage /> },
+          { path: PATHS.POST, element: <PostPage /> },
+          { path: PATHS.HASHTAG, element: <HashtagPage /> },
           { path: PATHS.PROFILE,  element: <ProfilePage /> },
           { path: PATHS.SETTINGS, element: <SettingsPage /> },
         ],

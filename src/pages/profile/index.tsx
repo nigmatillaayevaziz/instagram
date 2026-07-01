@@ -9372,6 +9372,55 @@ const getMediaUrl = (post: any) => {
   return `${BASE_URL}${candidate}`
 }
 
+const getPostMediaType = (post: any) => {
+  if (Array.isArray(post?.media) && post.media[0]?.type) return post.media[0].type
+  if (post?.media?.type) return post.media.type
+  const url = getMediaUrl(post).toLowerCase()
+  return url.endsWith('.mp4') || url.endsWith('.mov') || url.endsWith('.webm') ? 'video' : 'image'
+}
+
+const getArchiveKey = (userId?: string | null) => `instagram_archive_${userId || 'me'}`
+const getHighlightsKey = (userId?: string | null) => `instagram_highlights_${userId || 'me'}`
+
+const readLocalList = (key: string) => {
+  try {
+    const saved = localStorage.getItem(key)
+    const parsed = saved ? JSON.parse(saved) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+const writeLocalList = (key: string, value: any[]) => {
+  localStorage.setItem(key, JSON.stringify(value))
+}
+
+const getPostAuthor = (post: any, fallback: any) => (
+  post?.author || post?.user || post?.owner || fallback || {}
+)
+
+const getCommentAuthorName = (comment: any) => (
+  comment?.author?.username ||
+  comment?.user?.username ||
+  comment?.owner?.username ||
+  comment?.sender?.username ||
+  comment?.username ||
+  comment?.authorName ||
+  'unknown'
+)
+
+const getLikeName = (like: any) => {
+  if (!like || typeof like === 'string') return ''
+  return like.username || like.user?.username || like.author?.username || like.fullName || ''
+}
+
+const mergeComments = (post: any, commentsData: any) => {
+  const raw = commentsData?.data || commentsData
+  const comments = Array.isArray(raw) ? raw : raw?.comments || raw?.data || []
+  return comments.length ? { ...post, comments, commentsCount: comments.length } : post
+}
+
 export default function ProfilePage() {
   const { username: rawUsername } = useParams<{ username: string }>()
   const username = rawUsername?.replace(':', '')
@@ -9416,11 +9465,16 @@ export default function ProfilePage() {
   const [copyNotification, setCopyNotification] = useState(false)
   const [posts, setPosts] = useState<any[]>([])
   const [savedPosts, setSavedPosts] = useState<any[]>([])
-  const [activeTab, setActiveTab] = useState<'posts' | 'saved' | 'reposts' | 'tagged'>('posts')
+  const [activeTab, setActiveTab] = useState<'posts' | 'reels' | 'saved' | 'reposts' | 'tagged'>('posts')
   const [postsLoading, setPostsLoading] = useState(false)
   const [savedLoading, setSavedLoading] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
   const [isBlocked, setIsBlocked] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const [archivedPosts, setArchivedPosts] = useState<any[]>([])
+  const [highlightOpen, setHighlightOpen] = useState(false)
+  const [highlightName, setHighlightName] = useState('')
+  const [highlights, setHighlights] = useState<any[]>([])
 
   // Post detail modal (YANGI)
   const [selectedPost, setSelectedPost] = useState<any>(null)
@@ -9481,6 +9535,8 @@ export default function ProfilePage() {
       const savedBlocks = localStorage.getItem('blocked_user_ids')
       const blockedIds = savedBlocks ? JSON.parse(savedBlocks) : []
       setIsBlocked(blockedIds.includes(String(uId)))
+      setArchivedPosts(readLocalList(getArchiveKey(String(uId))))
+      setHighlights(readLocalList(getHighlightsKey(String(uId))))
 
       fetchUserPosts(String(uId))
       if (isOwnProfile) fetchSavedPosts()
@@ -9544,10 +9600,62 @@ export default function ProfilePage() {
     try {
       await postApi.delete(postId)
       setPosts(prev => prev.filter(post => post._id !== postId))
+      setArchivedPosts(prev => {
+        const next = prev.filter(post => post._id !== postId)
+        writeLocalList(getArchiveKey(currentUserId), next)
+        return next
+      })
       setDeleteConfirm(null)
       setSelectedPost(null)
     } catch (err) {
       console.error('Delete xatolik:', err)
+    }
+  }
+
+  const handleArchivePost = (post: any) => {
+    if (!post?._id) return
+    const nextArchive = [post, ...archivedPosts.filter(item => item._id !== post._id)]
+    setArchivedPosts(nextArchive)
+    writeLocalList(getArchiveKey(currentUserId), nextArchive)
+    setPosts(prev => prev.filter(item => item._id !== post._id))
+    setSelectedPost(null)
+  }
+
+  const handleRestorePost = (post: any) => {
+    if (!post?._id) return
+    const nextArchive = archivedPosts.filter(item => item._id !== post._id)
+    setArchivedPosts(nextArchive)
+    writeLocalList(getArchiveKey(currentUserId), nextArchive)
+    setPosts(prev => prev.some(item => item._id === post._id) ? prev : [post, ...prev])
+    setSelectedPost(null)
+  }
+
+  const handleCreateHighlight = () => {
+    const title = highlightName.trim() || 'Highlight'
+    const cover = avatar || getMediaUrl(posts[0])
+    const nextHighlights = [
+      { id: `highlight-${Date.now()}`, title, cover },
+      ...highlights,
+    ]
+    setHighlights(nextHighlights)
+    writeLocalList(getHighlightsKey(currentUserId), nextHighlights)
+    setHighlightName('')
+    setHighlightOpen(false)
+  }
+
+  const handleOpenPost = async (post: any) => {
+    setSelectedPost(post)
+    try {
+      const [postRes, commentsRes] = await Promise.allSettled([
+        postApi.getById(post._id),
+        postApi.getComments(post._id),
+      ])
+      const freshRaw = postRes.status === 'fulfilled' ? (postRes.value?.data || postRes.value) : post
+      const freshPost = freshRaw?.post || freshRaw?.data || freshRaw || post
+      const withComments = commentsRes.status === 'fulfilled' ? mergeComments(freshPost, commentsRes.value) : freshPost
+      setSelectedPost(withComments)
+    } catch (err) {
+      console.error('Post detail yuklashda xatolik:', err)
     }
   }
 
@@ -9700,8 +9808,14 @@ export default function ProfilePage() {
     u.fullName?.toLowerCase().includes(modalSearch.toLowerCase())
   )
 
-  const visiblePosts = activeTab === 'saved' ? savedPosts : activeTab === 'posts' ? posts : []
-  const visibleLoading = activeTab === 'saved' ? savedLoading : activeTab === 'posts' ? postsLoading : false
+  const visiblePosts = activeTab === 'saved'
+    ? savedPosts
+    : activeTab === 'reels'
+      ? posts.filter((post: any) => getPostMediaType(post) === 'video')
+      : activeTab === 'posts'
+        ? posts
+        : []
+  const visibleLoading = activeTab === 'saved' ? savedLoading : activeTab === 'posts' || activeTab === 'reels' ? postsLoading : false
 
   return (
     <div className="min-h-screen bg-[#0d0f12] text-white relative">
@@ -9792,7 +9906,7 @@ export default function ProfilePage() {
                 <button onClick={openEditModal} className="flex-1 rounded-xl bg-[#262626] py-[11px] text-[14px] font-medium font-sans hover:bg-[#363636] cursor-pointer transition">
                   Edit profile
                 </button>
-                <button className="flex-1 rounded-xl bg-[#262626] py-[11px] text-[14px] font-medium font-sans hover:bg-[#363636] cursor-pointer transition">
+                <button onClick={() => setArchiveOpen(true)} className="flex-1 rounded-xl bg-[#262626] py-[11px] text-[14px] font-medium font-sans hover:bg-[#363636] cursor-pointer transition">
                   View archive
                 </button>
               </>
@@ -9811,7 +9925,19 @@ export default function ProfilePage() {
 
         {/* HIGHLIGHTS */}
         <div className="mb-11 flex gap-8 ml-[100px] mt-[10px]">
-          <div className="flex flex-col items-center gap-2 cursor-pointer hover:opacity-70 transition">
+          {highlights.map((item) => (
+            <div key={item.id} className="flex flex-col items-center gap-2 cursor-pointer hover:opacity-70 transition">
+              <span className="flex h-[83px] w-[83px] items-center justify-center overflow-hidden rounded-full border border-[#363636] bg-[#1a1a1a] p-[3px]">
+                {item.cover ? (
+                  <img className="h-full w-full rounded-full object-cover" src={item.cover} alt={item.title} />
+                ) : (
+                  <span className="text-[22px] font-semibold">{String(item.title || 'H').charAt(0).toUpperCase()}</span>
+                )}
+              </span>
+              <span className="max-w-[84px] truncate text-[12px] font-sans font-medium">{item.title}</span>
+            </div>
+          ))}
+          <div onClick={() => setHighlightOpen(true)} className="flex flex-col items-center gap-2 cursor-pointer hover:opacity-70 transition">
             <span><img className='w-[83px] h-[83px]' src="/imgs/new.png" alt="new" /></span>
             <span className="text-[12px] font-sans font-medium">New</span>
           </div>
@@ -9823,6 +9949,10 @@ export default function ProfilePage() {
             <button onClick={() => setActiveTab('posts')} className="flex flex-col items-center pt-3 text-white hover:opacity-70 transition">
               <img className='w-[21px] h-[25px] mb-3' src="/imgs/post.png" alt="posts" />
               {activeTab === 'posts' && <div className="w-10 border-t border-white"></div>}
+            </button>
+            <button onClick={() => setActiveTab('reels')} className="flex flex-col items-center pt-3 text-white hover:opacity-70 transition">
+              <img className='w-[24px] h-[24px] mb-3' src="/imgs/video.png" alt="reels" />
+              {activeTab === 'reels' && <div className="w-10 border-t border-white"></div>}
             </button>
             <button onClick={() => setActiveTab('saved')} className="flex flex-col items-center pt-3 text-white hover:opacity-70 transition">
               <img className='w-[19px] h-[22px] mb-3' src="/imgs/save.png" alt="saved" />
@@ -9850,7 +9980,7 @@ export default function ProfilePage() {
                 <div
                   key={post._id}
                   className="relative aspect-square group cursor-pointer overflow-hidden bg-[#1a1a1a]"
-                  onClick={() => setSelectedPost(post)}
+                  onClick={() => handleOpenPost(post)}
                 >
                   <img
                     src={getMediaUrl(post)}
@@ -10089,30 +10219,101 @@ export default function ProfilePage() {
         </div>
       )}
 
+      {highlightOpen && (
+        <div className="fixed inset-0 z-[62] flex items-center justify-center bg-black/60" onClick={() => setHighlightOpen(false)}>
+          <div className="w-[380px] overflow-hidden rounded-2xl bg-[#1c1c1c]" onClick={e => e.stopPropagation()}>
+            <div className="border-b border-[#2a2a2a] px-5 py-4 text-center">
+              <p className="text-[16px] font-semibold text-white">New highlight</p>
+            </div>
+            <div className="px-5 py-5">
+              <input
+                value={highlightName}
+                onChange={(e) => setHighlightName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleCreateHighlight() }}
+                placeholder="Highlight name"
+                className="w-full rounded-lg bg-[#262626] px-4 py-3 text-[14px] text-white outline-none placeholder-[#a8a8a8]"
+              />
+            </div>
+            <div className="border-t border-[#2a2a2a]">
+              <button onClick={handleCreateHighlight} className="w-full border-b border-[#2a2a2a] py-3.5 text-[14px] font-bold text-[#0095f6] hover:bg-[#2a2a2a]">Add</button>
+              <button onClick={() => setHighlightOpen(false)} className="w-full py-3.5 text-[14px] text-white hover:bg-[#2a2a2a]">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {archiveOpen && (
+        <div className="fixed inset-0 z-[62] flex items-center justify-center bg-black/70" onClick={() => setArchiveOpen(false)}>
+          <div className="flex max-h-[82vh] w-[720px] flex-col overflow-hidden rounded-2xl bg-[#1c1c1c]" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[#2a2a2a] px-5 py-4">
+              <p className="text-[16px] font-semibold text-white">Archive</p>
+              <button onClick={() => setArchiveOpen(false)} className="text-white hover:opacity-70">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="M18 6 6 18M6 6l12 12" /></svg>
+              </button>
+            </div>
+            {archivedPosts.length === 0 ? (
+              <p className="py-12 text-center text-[14px] text-[#a8a8a8]">No archived posts.</p>
+            ) : (
+              <div className="grid grid-cols-3 gap-[3px] overflow-y-auto p-4">
+                {archivedPosts.map((post) => (
+                  <button
+                    key={post._id}
+                    onClick={() => { setArchiveOpen(false); setSelectedPost(post) }}
+                    className="aspect-square overflow-hidden bg-black"
+                  >
+                    {getPostMediaType(post) === 'video' ? (
+                      <video src={getMediaUrl(post)} className="h-full w-full object-cover" muted />
+                    ) : (
+                      <img src={getMediaUrl(post)} alt="archive" className="h-full w-full object-cover" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* POST DETAIL MODAL (YANGI) */}
       {selectedPost && (
         <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/80" onClick={() => setSelectedPost(null)}>
           <div className="bg-[#1a1a1a] rounded-xl flex max-w-[935px] w-[90vw] max-h-[90vh] overflow-hidden" onClick={e => e.stopPropagation()}>
             {/* Image side */}
             <div className="flex-1 bg-black flex items-center justify-center">
-              <img
-                src={getMediaUrl(selectedPost)}
-                alt="post"
-                className="max-h-[90vh] w-full object-contain"
-              />
+              {getPostMediaType(selectedPost) === 'video' ? (
+                <video
+                  src={getMediaUrl(selectedPost)}
+                  className="max-h-[90vh] w-full object-contain"
+                  controls
+                  playsInline
+                />
+              ) : (
+                <img
+                  src={getMediaUrl(selectedPost)}
+                  alt="post"
+                  className="max-h-[90vh] w-full object-contain"
+                />
+              )}
             </div>
 
             {/* Info side */}
             <div className="w-[340px] shrink-0 flex flex-col border-l border-[#2a2a2a]">
               <div className="flex items-center gap-3 px-4 py-3 border-b border-[#2a2a2a]">
-                {avatar ? (
-                  <img src={avatar} alt={displayName} className="w-8 h-8 rounded-full object-cover" />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-[#363636] flex items-center justify-center text-white font-bold text-[12px]">
-                    {displayName?.charAt(0).toUpperCase()}
-                  </div>
-                )}
-                <p className="text-[14px] font-semibold text-white">{displayName}</p>
+                {(() => {
+                  const author = getPostAuthor(selectedPost, user)
+                  const authorName = author?.username || displayName
+                  const authorAvatar = getAvatarUrl(author?.avatar) || avatar
+                  return authorAvatar ? (
+                    <img src={authorAvatar} alt={authorName} className="w-8 h-8 rounded-full object-cover" />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-[#363636] flex items-center justify-center text-white font-bold text-[12px]">
+                      {authorName?.charAt(0).toUpperCase()}
+                    </div>
+                  )
+                })()}
+                <p className="text-[14px] font-semibold text-white">
+                  {getPostAuthor(selectedPost, user)?.username || displayName}
+                </p>
                 {isOwnProfile && (
                   <button
                     onClick={() => { setDeleteConfirm(selectedPost._id) }}
@@ -10121,7 +10322,18 @@ export default function ProfilePage() {
                     Delete
                   </button>
                 )}
-                <button onClick={() => setSelectedPost(null)} className="text-white hover:opacity-70 transition">
+                {isOwnProfile && (
+                  archivedPosts.some(post => post._id === selectedPost._id) ? (
+                    <button onClick={() => handleRestorePost(selectedPost)} className="text-[#0095f6] text-[13px] font-semibold hover:opacity-70 transition mr-2">
+                      Restore
+                    </button>
+                  ) : (
+                    <button onClick={() => handleArchivePost(selectedPost)} className="text-white text-[13px] font-semibold hover:opacity-70 transition mr-2">
+                      Archive
+                    </button>
+                  )
+                )}
+                <button onClick={() => setSelectedPost(null)} className={`${isOwnProfile ? '' : 'ml-auto'} text-white hover:opacity-70 transition`}>
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2">
                     <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
                   </svg>
@@ -10130,24 +10342,45 @@ export default function ProfilePage() {
 
               <div className="flex-1 overflow-y-auto px-4 py-3">
                 {selectedPost.caption && (
-                  <p className="text-[14px] text-white mb-2">
-                    <span className="font-semibold">{displayName}</span> {selectedPost.caption}
+                  <p className="text-[14px] text-white mb-4">
+                    <span className="font-semibold">{getPostAuthor(selectedPost, user)?.username || displayName}</span> {selectedPost.caption}
                   </p>
                 )}
                 {(selectedPost.comments || []).length === 0 && (
                   <p className="text-[13px] text-[#a8a8a8]">No comments yet.</p>
                 )}
                 {(selectedPost.comments || []).map((c: any, i: number) => (
-                  <p key={c._id || i} className="text-[14px] text-white mb-2">
-                    <span className="font-semibold">{c.username || c.user?.username || 'user'}</span> {c.text}
-                  </p>
+                  <div key={c._id || i} className="mb-3 flex gap-3">
+                    <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full bg-[#363636] flex items-center justify-center text-[11px] font-bold">
+                      {c.author?.avatar || c.user?.avatar ? (
+                        <img src={getAvatarUrl(c.author?.avatar || c.user?.avatar)} alt={getCommentAuthorName(c)} className="h-full w-full object-cover" />
+                      ) : (
+                        getCommentAuthorName(c).charAt(0).toUpperCase()
+                      )}
+                    </div>
+                    <p className="text-[14px] text-white">
+                      <span className="font-semibold">{getCommentAuthorName(c)}</span> {c.text || c.comment || c.body}
+                    </p>
+                  </div>
                 ))}
               </div>
 
               <div className="border-t border-[#2a2a2a] px-4 py-3">
-                <p className="text-[14px] font-semibold text-white">
-                  {(selectedPost.likes?.length ?? 0)} {(selectedPost.likes?.length ?? 0) === 1 ? 'like' : 'likes'}
-                </p>
+                {(() => {
+                  const likes = selectedPost.likes || []
+                  const names = likes.map(getLikeName).filter(Boolean)
+                  const count = selectedPost.likesCount ?? likes.length ?? 0
+                  if (names.length > 0) {
+                    const shown = names.slice(0, 2).join(', ')
+                    const extra = count > names.length ? ` and ${count - names.length} others` : names.length > 2 ? ` and ${names.length - 2} others` : ''
+                    return <p className="text-[14px] font-semibold text-white">Liked by {shown}{extra}</p>
+                  }
+                  return (
+                    <p className="text-[14px] font-semibold text-white">
+                      {count} {count === 1 ? 'like' : 'likes'}
+                    </p>
+                  )
+                })()}
               </div>
             </div>
           </div>

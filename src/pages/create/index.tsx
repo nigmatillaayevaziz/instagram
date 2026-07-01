@@ -355,26 +355,36 @@ export default function CreatePage() {
 
   const [step, setStep] = useState<'select' | 'edit'>('select')
   const [file, setFile] = useState<File | null>(null)
+  const [files, setFiles] = useState<File[]>([])
   const [preview, setPreview] = useState('')
+  const [previews, setPreviews] = useState<string[]>([])
+  const [previewIndex, setPreviewIndex] = useState(0)
+  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain')
   const [caption, setCaption] = useState('')
   const [location, setLocation] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0]
-    if (!f) return
-    setFile(f)
-    setPreview(URL.createObjectURL(f))
+    const selected = Array.from(e.target.files || [])
+    if (selected.length === 0) return
+    setFiles(selected)
+    setFile(selected[0])
+    setPreviews(selected.map(item => URL.createObjectURL(item)))
+    setPreview(URL.createObjectURL(selected[0]))
+    setPreviewIndex(0)
     setStep('edit')
   }
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault()
-    const f = e.dataTransfer.files?.[0]
-    if (!f) return
-    setFile(f)
-    setPreview(URL.createObjectURL(f))
+    const dropped = Array.from(e.dataTransfer.files || [])
+    if (dropped.length === 0) return
+    setFiles(dropped)
+    setFile(dropped[0])
+    setPreviews(dropped.map(item => URL.createObjectURL(item)))
+    setPreview(URL.createObjectURL(dropped[0]))
+    setPreviewIndex(0)
     setStep('edit')
   }
 
@@ -384,7 +394,7 @@ export default function CreatePage() {
     setError('')
     try {
       await postApi.create({
-        media: file,
+        media: files[0] || file,
         caption: caption,
         location: location || undefined,
       })
@@ -399,6 +409,11 @@ export default function CreatePage() {
   }
 
   const currentUsername = JSON.parse(localStorage.getItem('user_data') || '{}')?.username || ''
+  const activePreview = previews[previewIndex] || preview
+  const activeFile = files[previewIndex] || file
+  const insertHashtag = (tag: string) => {
+    setCaption(prev => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${tag} `)
+  }
 
   return (
     <div className="min-h-screen bg-[#0d0f12] text-white flex flex-col">
@@ -450,6 +465,7 @@ export default function CreatePage() {
             ref={fileInputRef}
             type="file"
             accept="image/*,video/*"
+            multiple
             className="hidden"
             onChange={handleFileSelect}
           />
@@ -458,12 +474,24 @@ export default function CreatePage() {
         <div className="flex flex-1 flex-col lg:flex-row">
           {/* Preview */}
           <div className="flex-1 flex items-center justify-center bg-black max-h-[600px]">
-            {preview && (
-              file?.type.startsWith('video') ? (
-                <video src={preview} controls className="max-h-[600px] max-w-full object-contain" />
+            {activePreview && (
+              <div className="relative flex h-full w-full items-center justify-center">
+              {activeFile?.type.startsWith('video') ? (
+                <video src={activePreview} controls className={`max-h-[600px] max-w-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`} />
               ) : (
-                <img src={preview} alt="preview" className="max-h-[600px] max-w-full object-contain" />
+                <img src={activePreview} alt="preview" className={`max-h-[600px] max-w-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`} />
               )
+              }
+              {previews.length > 1 && (
+                <>
+                  <button onClick={() => setPreviewIndex(prev => Math.max(0, prev - 1))} disabled={previewIndex === 0} className="absolute left-4 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-[22px] disabled:opacity-30">‹</button>
+                  <button onClick={() => setPreviewIndex(prev => Math.min(previews.length - 1, prev + 1))} disabled={previewIndex >= previews.length - 1} className="absolute right-4 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-[22px] disabled:opacity-30">›</button>
+                  <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-1.5">
+                    {previews.map((_, index) => <span key={index} className={`h-1.5 w-1.5 rounded-full ${index === previewIndex ? 'bg-white' : 'bg-white/40'}`} />)}
+                  </div>
+                </>
+              )}
+              </div>
             )}
           </div>
 
@@ -482,6 +510,16 @@ export default function CreatePage() {
               rows={6}
               className="w-full bg-transparent px-4 py-3 text-[14px] text-white placeholder-[#a8a8a8] outline-none resize-none border-b border-[#262626] focus:bg-[#0a0a0a] transition"
             />
+            <div className="flex flex-wrap gap-2 border-b border-[#262626] px-4 py-3">
+              <button onClick={() => setFitMode(prev => prev === 'contain' ? 'cover' : 'contain')} className="rounded-lg bg-[#262626] px-3 py-1.5 text-[12px] font-semibold hover:bg-[#363636]">
+                {fitMode === 'contain' ? 'Fit' : 'Fill'}
+              </button>
+              {['#instagram', '#reels', '#photo', '#uzbekistan'].map(tag => (
+                <button key={tag} onClick={() => insertHashtag(tag)} className="rounded-lg bg-[#262626] px-3 py-1.5 text-[12px] text-[#0095f6] hover:bg-[#363636]">
+                  {tag}
+                </button>
+              ))}
+            </div>
             <p className="text-right text-[11px] text-[#a8a8a8] px-4 pb-2">{caption.length}/2,200</p>
 
             <div className="border-b border-[#262626]">

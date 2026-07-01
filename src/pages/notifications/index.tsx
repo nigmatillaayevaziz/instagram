@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { notificationApi } from '@/entities/notification'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
@@ -29,6 +30,16 @@ const getTargetImage = (item: any) =>
   item.target?.media?.url ||
   item.media?.url ||
   ''
+
+const getTargetPath = (item: any) => {
+  const postId = item.post?._id || item.post?.id || item.postId || item.targetPost || item.target?.postId
+  const actor = getActor(item)
+  const username = actor.username || item.username || item.user?.username
+
+  if (postId) return `/p/${postId}`
+  if (username) return `/profile/${username}`
+  return ''
+}
 
 const getType = (item: any) => String(item.type || item.action || item.kind || '').toLowerCase()
 
@@ -70,6 +81,7 @@ const isThisWeek = (item: any) => {
 }
 
 export default function NotificationsPage() {
+  const navigate = useNavigate()
   const [notifications, setNotifications] = useState<any[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -140,9 +152,14 @@ export default function NotificationsPage() {
     const image = getFileUrl(getTargetImage(item))
     const type = getType(item)
     const unread = item.isRead === false || item.read === false || item.isUnread
+    const targetPath = getTargetPath(item)
 
     return (
-      <div key={id} className="group flex items-center gap-3 py-3">
+      <div
+        key={id}
+        onClick={() => targetPath && navigate(targetPath)}
+        className={`group flex items-center gap-3 py-3 ${targetPath ? 'cursor-pointer hover:bg-[#15171a]' : ''}`}
+      >
         <div className="relative h-11 w-11 shrink-0 rounded-full bg-[#e8edf3] overflow-hidden flex items-center justify-center">
           {avatar ? (
             <img src={avatar} alt={actor.username || 'user'} className="h-full w-full object-cover" />
@@ -162,17 +179,17 @@ export default function NotificationsPage() {
 
         {type.includes('follow_request') ? (
           <div className="flex gap-2">
-            <button className="rounded-lg bg-[#4c5cff] px-5 py-2 text-[14px] font-semibold hover:bg-[#5d6cff] transition">Confirm</button>
-            <button onClick={() => deleteNotification(id)} className="rounded-lg bg-[#262a2f] px-5 py-2 text-[14px] font-semibold hover:bg-[#363a40] transition">Delete</button>
+            <button onClick={(e) => e.stopPropagation()} className="rounded-lg bg-[#4c5cff] px-5 py-2 text-[14px] font-semibold hover:bg-[#5d6cff] transition">Confirm</button>
+            <button onClick={(e) => { e.stopPropagation(); deleteNotification(id) }} className="rounded-lg bg-[#262a2f] px-5 py-2 text-[14px] font-semibold hover:bg-[#363a40] transition">Delete</button>
           </div>
         ) : image ? (
           <img src={image} alt="post" className="h-11 w-11 shrink-0 rounded-md object-cover" />
         ) : type.includes('follow') ? (
-          <button className="rounded-lg bg-[#262a2f] px-5 py-2 text-[14px] font-semibold hover:bg-[#363a40] transition">Following</button>
+          <button onClick={(e) => e.stopPropagation()} className="rounded-lg bg-[#262a2f] px-5 py-2 text-[14px] font-semibold hover:bg-[#363a40] transition">Following</button>
         ) : null}
 
         {unread && <span className="h-2.5 w-2.5 rounded-full bg-[#0095f6]" />}
-        <button onClick={() => deleteNotification(id)} className="text-[#a8a8a8] opacity-0 group-hover:opacity-100 hover:text-white transition">
+        <button onClick={(e) => { e.stopPropagation(); deleteNotification(id) }} className="text-[#a8a8a8] opacity-0 group-hover:opacity-100 hover:text-white transition">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
       </div>

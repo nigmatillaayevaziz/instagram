@@ -470,18 +470,18 @@ export const MainLayout = () => {
     <div className="min-h-screen bg-[#0d0f12] font-['Helvetica_Neue',Helvetica,Arial,sans-serif]">
       <div className="flex">
         {/* SIDEBAR */}
-        <aside className="group fixed left-0 top-0 h-screen w-[72px] hover:w-[245px] transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)] flex flex-col justify-between py-6 bg-[#0d0f12] z-[60] overflow-hidden">
+        <aside className="group fixed left-0 top-0 h-screen w-[72px] hover:w-[245px] transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)] flex flex-col justify-between py-6 bg-[#0d0f12] z-[60] overflow-hidden max-md:top-auto max-md:bottom-0 max-md:h-[64px] max-md:w-full max-md:hover:w-full max-md:border-t max-md:border-[#262626] max-md:py-0">
 
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-6 max-md:h-full max-md:w-full max-md:justify-center">
             {/* Logo */}
-            <div className="flex items-center justify-center h-[42px] px-3.5 fixed ">
+            <div className="flex items-center justify-center h-[42px] px-3.5 fixed max-md:hidden">
               <NavLink to={PATHS.FEED} className="flex items-center justify-center w-[42px] h-[42px] rounded-lg hover:bg-[#1a1a1a] transition-all shrink-0">
                 <img className='w-[42px] h-[42px]' src="/imgs/instagramlogo.png" alt="Logo" />
               </NavLink>
             </div>
 
             {/* Menu */}
-            <div className="flex flex-col gap-2 px-1.5 mt-22">
+            <div className="flex flex-col gap-2 px-1.5 mt-22 max-md:mt-0 max-md:h-full max-md:flex-row max-md:items-center max-md:justify-around max-md:gap-0 max-md:px-2">
               {[
                 { to: PATHS.FEED, label: 'Home', end: true, icon: (<img className='w-[29px] h-[26px] font-sans font-medium' src="/imgs/image.png" alt="" />) },
                 { to: PATHS.REELS, label: 'Reels', icon: (<img className='w-[23px] h-[22px] ml-[2px] font-sans font-medium' src="/imgs/video.png" alt="" />) },
@@ -496,18 +496,18 @@ export const MainLayout = () => {
                   to={item.to}
                   end={'end' in item ? item.end : false}
                   className={({ isActive }) =>
-                    `flex items-center gap-4 px-3 py-2.5 rounded-xl transition-all text-white hover:bg-[#1a1a1a] ${isActive ? 'font-bold' : 'font-normal'}`
+                    `flex items-center gap-4 px-3 py-2.5 rounded-xl transition-all text-white hover:bg-[#1a1a1a] max-md:h-12 max-md:w-12 max-md:justify-center max-md:px-0 max-md:py-0 ${isActive ? 'font-bold' : 'font-normal'}`
                   }
                 >
                   <div className="shrink-0">{item.icon}</div>
-                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 delay-150 whitespace-nowrap text-[16px]">{item.label}</span>
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 delay-150 whitespace-nowrap text-[16px] max-md:hidden">{item.label}</span>
                 </NavLink>
               ))}
             </div>
           </div>
 
           {/* Footer */}
-          <div className="flex flex-col gap-1 px-1.5">
+          <div className="flex flex-col gap-1 px-1.5 max-md:hidden">
             <button className="flex items-center gap-4 px-3 py-2.5 rounded-xl hover:bg-[#1a1a1a] transition-all text-white w-full">
               <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><line x1="3" y1="6" x2="21" y2="6" strokeLinecap="round" /><line x1="3" y1="12" x2="21" y2="12" strokeLinecap="round" /><line x1="3" y1="18" x2="21" y2="18" strokeLinecap="round" /></svg>
               <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 delay-150 whitespace-nowrap text-[16px]">More</span>
@@ -520,7 +520,7 @@ export const MainLayout = () => {
         </aside>
 
         {/* MAIN CONTENT */}
-        <main className="ml-[72px] flex-1 min-h-screen">
+        <main className="ml-[72px] flex-1 min-h-screen max-md:ml-0 max-md:pb-[72px]">
           <Outlet />
         </main>
       </div>

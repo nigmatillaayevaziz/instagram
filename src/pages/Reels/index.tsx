@@ -67,6 +67,9 @@ export default function ReelsPage() {
   const [commentText, setCommentText] = useState('')
   const [commentLoading, setCommentLoading] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [heartPostId, setHeartPostId] = useState('')
+  const [muted, setMuted] = useState(true)
+  const [reelProgress, setReelProgress] = useState<Record<string, number>>({})
 
   const currentUserData = localStorage.getItem('user_data')
   const currentUser = currentUserData ? JSON.parse(currentUserData) : null
@@ -172,6 +175,12 @@ export default function ReelsPage() {
     }
   }
 
+  const handleDoubleLike = (post: ReelPost, isLiked: boolean) => {
+    setHeartPostId(post._id)
+    window.setTimeout(() => setHeartPostId(''), 900)
+    if (!isLiked) handleLike(post)
+  }
+
   const handleSave = async (post: ReelPost) => {
     const wasSaved = savedIds.includes(post._id)
     const nextSavedIds = wasSaved ? savedIds.filter(id => id !== post._id) : [...savedIds, post._id]
@@ -253,7 +262,7 @@ export default function ReelsPage() {
   }
 
   return (
-    <div className="relative h-screen overflow-hidden bg-[#0d0f12] text-white">
+    <div className="relative h-screen overflow-hidden bg-[#0d0f12] text-white max-md:h-[calc(100dvh-64px)]">
       {copied && (
         <div className="fixed top-5 left-1/2 z-[80] -translate-x-1/2 rounded-lg bg-[#262626] px-4 py-2 text-[13px]">
           Link copied
@@ -271,7 +280,7 @@ export default function ReelsPage() {
         </div>
       ) : (
         <>
-          <div data-reels-scroll className="h-full snap-y snap-mandatory overflow-y-auto scroll-smooth">
+          <div data-reels-scroll className="h-full snap-y snap-mandatory overflow-y-auto overflow-x-hidden scroll-smooth">
             {reels.map((post, index) => {
               const video = getVideo(post)
               const isLiked = likedIds.includes(post._id)
@@ -281,22 +290,37 @@ export default function ReelsPage() {
               const repostCount = shareCounts[post._id] || 0
 
               return (
-                <section key={post._id} className="relative flex h-screen snap-start items-center justify-center">
-                  <div className="relative h-[calc(100vh-36px)] max-h-[960px] w-[min(42vw,390px)] min-w-[310px] overflow-hidden rounded-md bg-black">
+                <section key={post._id} className="relative flex h-screen snap-start items-center justify-center max-md:h-[calc(100dvh-64px)] max-md:justify-start">
+                  <div className="relative h-[calc(100vh-36px)] max-h-[960px] w-[min(42vw,390px)] min-w-[310px] overflow-hidden rounded-md bg-black max-md:h-full max-md:w-full max-md:min-w-0 max-md:rounded-none">
+                    {heartPostId === post._id && (
+                      <div className="pointer-events-none absolute left-1/2 top-1/2 z-20 insta-heart-pop text-[105px] drop-shadow-2xl">❤️</div>
+                    )}
+                    <div className="absolute left-0 right-0 top-0 z-20 h-[3px] bg-white/20">
+                      <div className="h-full bg-white transition-[width] duration-150" style={{ width: `${reelProgress[post._id] || 0}%` }} />
+                    </div>
                     <video
                       ref={(el) => {
                         videoRefs.current[index] = el
                       }}
                       src={getFileUrl(video?.url)}
                       className="h-full w-full object-cover"
-                      loop
+                      loop={false}
                       playsInline
-                      muted
+                      muted={muted}
                       controls={false}
+                      onEnded={() => scrollToReel(1)}
+                      onTimeUpdate={(e) => {
+                        const target = e.currentTarget
+                        const progress = target.duration ? (target.currentTime / target.duration) * 100 : 0
+                        setReelProgress(prev => ({ ...prev, [post._id]: Math.min(100, progress) }))
+                      }}
                       onClick={(e) => {
                         const videoEl = e.currentTarget
                         if (videoEl.paused) videoEl.play().catch(() => {})
                         else videoEl.pause()
+                      }}
+                      onDoubleClick={() => {
+                        handleDoubleLike(post, isLiked)
                       }}
                     />
 
@@ -323,12 +347,16 @@ export default function ReelsPage() {
                       )}
                     </div>
 
-                    <button className="absolute bottom-5 right-5 rounded-full bg-black/40 p-2 hover:bg-black/60 transition">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="M11 5 6 9H2v6h4l5 4V5Z" /><path d="m23 9-6 6" /><path d="m17 9 6 6" /></svg>
+                    <button onClick={() => setMuted(prev => !prev)} className="absolute bottom-5 right-5 rounded-full bg-black/40 p-2 hover:bg-black/60 transition">
+                      {muted ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="M11 5 6 9H2v6h4l5 4V5Z" /><path d="m23 9-6 6" /><path d="m17 9 6 6" /></svg>
+                      ) : (
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="M11 5 6 9H2v6h4l5 4V5Z" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" /></svg>
+                      )}
                     </button>
                   </div>
 
-                  <div className="ml-8 flex flex-col items-center gap-5">
+                  <div className="ml-8 flex flex-col items-center gap-5 max-md:absolute max-md:right-3 max-md:bottom-[86px] max-md:ml-0 max-md:gap-4">
                     <button onClick={() => handleLike(post)} className="group flex flex-col items-center gap-1">
                       <svg width="32" height="32" viewBox="0 0 24 24" fill={isLiked ? '#ed4956' : 'none'} stroke={isLiked ? '#ed4956' : 'white'} strokeWidth="1.9" className="transition group-hover:scale-110">
                         <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
@@ -367,7 +395,7 @@ export default function ReelsPage() {
             })}
           </div>
 
-          <div className="fixed right-10 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-7">
+          <div className="fixed right-10 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-7 max-md:hidden">
             <button onClick={() => scrollToReel(-1)} className="flex h-[84px] w-[84px] items-center justify-center rounded-full bg-[#262a2f] hover:bg-[#363a40] transition">
               <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2"><path d="m18 15-6-6-6 6" /></svg>
             </button>

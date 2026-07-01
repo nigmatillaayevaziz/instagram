@@ -14,12 +14,14 @@ export const PATHS = {
   CREATE: '/create',
   PROFILE: '/profile/:username',
   POST: '/p/:postId',
+  HASHTAG: '/explore/tags/:tag',
   SETTINGS: '/accounts/edit',
 } as const
   // Dynamic route yaratish uchun helper
   export const buildPath = {
     profile: (username: string) => `/profile/${username}`,
     post: (postId: string) => `/p/${postId}`,
+    hashtag: (tag: string) => `/explore/tags/${encodeURIComponent(tag)}`,
   }
 
 

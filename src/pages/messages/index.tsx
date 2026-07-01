@@ -172,8 +172,8 @@ export default function MessagesPage() {
   const activeUser = selectedConversation ? getOtherUser(selectedConversation) : null
 
   return (
-    <div className="h-screen bg-[#0d0f12] text-white flex overflow-hidden">
-      <section className="w-[400px] border-r border-[#262626] pl-6 pr-6 pt-7 overflow-y-auto">
+    <div className="h-screen bg-[#0d0f12] text-white flex overflow-hidden max-md:h-[calc(100dvh-64px)] max-md:w-full">
+      <section className={`w-[400px] border-r border-[#262626] pl-6 pr-6 pt-7 overflow-y-auto max-md:w-full max-md:border-r-0 max-md:px-5 max-md:pt-6 ${selectedConversation ? 'max-md:hidden' : ''}`}>
         <div className="flex items-center justify-between mb-5">
           <button className="flex items-center gap-2 text-[22px] font-bold">
             {currentUser?.username || 'Direct'}
@@ -251,7 +251,7 @@ export default function MessagesPage() {
         </div>
       </section>
 
-      <section className="flex-1 flex flex-col bg-[#0d0f12]">
+      <section className={`flex-1 flex flex-col bg-[#0d0f12] min-w-0 max-md:w-full ${selectedConversation ? '' : 'max-md:hidden'}`}>
         {!selectedConversation ? (
           <div className="flex-1 flex flex-col items-center justify-center">
             <div className="w-[96px] h-[96px] rounded-full border-2 border-white flex items-center justify-center mb-6">
@@ -265,8 +265,11 @@ export default function MessagesPage() {
           </div>
         ) : (
           <>
-            <div className="h-[74px] border-b border-[#262626] flex items-center justify-between px-6">
+            <div className="h-[74px] border-b border-[#262626] flex items-center justify-between px-6 max-md:px-4">
               <div className="flex items-center gap-3">
+                <button onClick={() => setSelectedConversation(null)} className="hidden max-md:flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#1a1a1a]">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
+                </button>
                 <div className="w-[44px] h-[44px] rounded-full bg-[#333] overflow-hidden flex items-center justify-center">
                   {activeUser?.avatar ? <img src={getFileUrl(activeUser.avatar)} alt={activeUser.username} className="w-full h-full object-cover" /> : <span className="text-[16px] font-bold">{activeUser?.username?.charAt(0).toUpperCase()}</span>}
                 </div>
@@ -275,14 +278,14 @@ export default function MessagesPage() {
                   <p className="text-[12px] text-[#a8a8a8]">{activeUser?.fullName}</p>
                 </div>
               </div>
-              <div className="flex items-center gap-5">
+              <div className="flex items-center gap-5 max-md:gap-3">
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 3.16 8.81 19.79 19.79 0 0 1 .09.18 2 2 0 0 1 2.06-2h3a2 2 0 0 1 2 1.72c.12.9.33 1.77.63 2.6a2 2 0 0 1-.45 2.11L6 5.67a16 16 0 0 0 6.33 6.33l1.24-1.24a2 2 0 0 1 2.11-.45c.83.3 1.7.51 2.6.63A2 2 0 0 1 20 12.94Z" transform="translate(1 2)" /></svg>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8"><rect x="3" y="5" width="15" height="14" rx="2" /><path d="m18 9 4-2v10l-4-2Z" /></svg>
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-6">
+            <div className="flex-1 overflow-y-auto px-6 py-6 max-md:px-4">
               {loadingMessages ? (
                 <div className="h-full flex items-center justify-center">
                   <div className="h-8 w-8 animate-spin rounded-full border-2 border-white border-t-transparent" />
@@ -310,7 +313,7 @@ export default function MessagesPage() {
               )}
             </div>
 
-            <div className="px-6 pb-6">
+            <div className="px-6 pb-6 max-md:px-4 max-md:pb-4">
               <div className="h-[52px] rounded-full border border-[#363636] flex items-center gap-3 px-5">
                 <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8"><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><path d="M9 9h.01" /><path d="M15 9h.01" /></svg>
                 <input
