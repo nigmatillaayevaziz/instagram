@@ -434,7 +434,10 @@
 
 
 
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
+import { messageApi } from '@/entities/message'
+import { notificationApi } from '@/entities/notification'
 import { PATHS } from '@/shared/config/routes'
 
 const getUsername = () => {
@@ -465,9 +468,85 @@ export const MainLayout = () => {
   const user = getCurrentUser()
   const username = user?.username || getUsername()
   const avatar = getFileUrl(user?.avatar)
+  const [messageCount, setMessageCount] = useState(0)
+  const [notificationCount, setNotificationCount] = useState(0)
+  const [liveToast, setLiveToast] = useState('')
+  const previousNotificationCount = useRef(0)
+
+  useEffect(() => {
+    let mounted = true
+
+    const getCount = (data: any) =>
+      Number(data?.count ?? data?.unreadCount ?? data?.data?.count ?? data?.data?.unreadCount ?? data ?? 0)
+
+    const refreshLiveCounts = async () => {
+      try {
+        const [messageData, notificationData] = await Promise.all([
+          messageApi.getUnreadCount().catch(() => 0),
+          notificationApi.getUnreadCount().catch(() => 0),
+        ])
+        if (!mounted) return
+
+        const nextMessageCount = getCount(messageData)
+        const nextNotificationCount = getCount(notificationData)
+
+        setMessageCount(nextMessageCount)
+        setNotificationCount(nextNotificationCount)
+
+        if (previousNotificationCount.current && nextNotificationCount > previousNotificationCount.current) {
+          setLiveToast('New notification')
+          window.setTimeout(() => setLiveToast(''), 2200)
+          if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
+            new Notification('Instagram', { body: 'You have a new notification', icon: '/imgs/instagramlogo.png' })
+          }
+        }
+        previousNotificationCount.current = nextNotificationCount
+        document.title = nextNotificationCount > 0 ? `(${nextNotificationCount}) instagram` : 'instagram'
+      } catch {
+        if (!mounted) return
+        setMessageCount(0)
+        setNotificationCount(0)
+      }
+    }
+
+    refreshLiveCounts()
+    const timer = window.setInterval(refreshLiveCounts, 3500)
+    const onShared = () => {
+      setMessageCount(prev => prev + 1)
+      setLiveToast('Message sent')
+      window.setTimeout(() => setLiveToast(''), 1800)
+    }
+    const onFocus = () => refreshLiveCounts()
+
+    window.addEventListener('instagram:shared-message', onShared)
+    window.addEventListener('focus', onFocus)
+
+    if ('Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {})
+    }
+
+    return () => {
+      mounted = false
+      window.clearInterval(timer)
+      window.removeEventListener('instagram:shared-message', onShared)
+      window.removeEventListener('focus', onFocus)
+      document.title = 'instagram'
+    }
+  }, [])
+
+  const renderBadge = (count: number) => count > 0 ? (
+    <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ed4956] px-1 text-[11px] font-bold leading-none text-white">
+      {count > 99 ? '99+' : count}
+    </span>
+  ) : null
 
   return (
     <div className="min-h-screen bg-[#0d0f12] font-['Helvetica_Neue',Helvetica,Arial,sans-serif]">
+      {liveToast && (
+        <div className="fixed left-1/2 top-4 z-[120] -translate-x-1/2 rounded-lg bg-[#262626] px-4 py-2 text-[13px] font-semibold text-white shadow-lg">
+          {liveToast}
+        </div>
+      )}
       <div className="flex">
         {/* SIDEBAR */}
         <aside className="group fixed left-0 top-0 h-screen w-[72px] hover:w-[245px] transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)] flex flex-col justify-between py-6 bg-[#0d0f12] z-[60] overflow-hidden max-md:top-auto max-md:bottom-0 max-md:h-[64px] max-md:w-full max-md:hover:w-full max-md:border-t max-md:border-[#262626] max-md:py-0">
@@ -485,9 +564,9 @@ export const MainLayout = () => {
               {[
                 { to: PATHS.FEED, label: 'Home', end: true, icon: (<img className='w-[29px] h-[26px] font-sans font-medium' src="/imgs/image.png" alt="" />) },
                 { to: PATHS.REELS, label: 'Reels', icon: (<img className='w-[23px] h-[22px] ml-[2px] font-sans font-medium' src="/imgs/video.png" alt="" />) },
-                { to: PATHS.MESSAGES, label: 'Messages', icon: (<img className='w-[24.5px] h-[23.5px] ml-[2px] font-sans' src="/imgs/send.png" alt="" />) },
+                { to: PATHS.MESSAGES, label: 'Messages', badge: messageCount, icon: (<img className='w-[24.5px] h-[23.5px] ml-[2px] font-sans' src="/imgs/send.png" alt="" />) },
                 { to: PATHS.EXPLORE, label: 'Search', icon: (<div className='ml-[3px] font-sans'><svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" strokeLinecap="round" /></svg></div>) },
-                { to: PATHS.NOTIFICATIONS, label: 'Notifications', icon: (<img className='w-[24px] h-[23px] ml-[2px] font-sans' src="/imgs/notification.png" alt="" />) },
+                { to: PATHS.NOTIFICATIONS, label: 'Notifications', badge: notificationCount, icon: (<img className='w-[24px] h-[23px] ml-[2px] font-sans' src="/imgs/notification.png" alt="" />) },
                 { to: PATHS.CREATE, label: 'Create', icon: (<img className='w-[29px] h-[29px] font-sans' src="/imgs/plus.png" alt="" />) },
                 { to: `/profile/${username}`, label: 'Profile', icon: (<div className="w-6 h-6 rounded-full bg-[#333] overflow-hidden">{avatar ? <img src={avatar} alt="profile" className="w-full h-full object-cover" /> : <div className="w-full h-full bg-[#555]" />}</div>) },
               ].map((item, i) => (
@@ -499,7 +578,10 @@ export const MainLayout = () => {
                     `flex items-center gap-4 px-3 py-2.5 rounded-xl transition-all text-white hover:bg-[#1a1a1a] max-md:h-12 max-md:w-12 max-md:justify-center max-md:px-0 max-md:py-0 ${isActive ? 'font-bold' : 'font-normal'}`
                   }
                 >
-                  <div className="shrink-0">{item.icon}</div>
+                  <div className="relative shrink-0">
+                    {item.icon}
+                    {'badge' in item ? renderBadge(item.badge || 0) : null}
+                  </div>
                   <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200 delay-150 whitespace-nowrap text-[16px] max-md:hidden">{item.label}</span>
                 </NavLink>
               ))}

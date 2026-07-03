@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { messageApi } from '@/entities/message'
+import { localMessageStore, messageApi } from '@/entities/message'
 import { userApi } from '@/entities/user'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
 
 const getFileUrl = (url?: string) => {
   if (!url || typeof url !== 'string' || url.trim() === '') return ''
-  if (url.startsWith('http')) return url
+  if (url.startsWith('http') || url.startsWith('blob:') || url.startsWith('data:')) return url
   return `${BASE_URL}${url}`
 }
 
@@ -24,6 +24,23 @@ const getArray = (data: any, key: string) => {
   if (Array.isArray(data?.data)) return data.data
   if (Array.isArray(data?.[key])) return data[key]
   return []
+}
+
+const getMessageMedia = (message: any) => {
+  const media = message?.media || {}
+  const url = media?.url || message?.mediaUrl || message?.attachment?.url || ''
+  if (!url) return null
+  const type = media?.type || message?.mediaType || (String(url).match(/\.(mp4|webm|mov)$/i) ? 'video' : String(url).match(/\.(mp3|wav|ogg|m4a|webm)$/i) ? 'audio' : 'image')
+  return { url: getFileUrl(url), type }
+}
+
+const isUserOnline = (user: any) => {
+  if (!user) return false
+  if (user.isOnline === true || user.online === true || user.status === 'online') return true
+  const lastActive = user.lastActive || user.lastSeen || user.updatedAt
+  if (!lastActive) return false
+  const activeAt = new Date(lastActive).getTime()
+  return Number.isFinite(activeAt) && Date.now() - activeAt < 5 * 60 * 1000
 }
 
 export default function MessagesPage() {
@@ -45,7 +62,11 @@ export default function MessagesPage() {
   const [searchResults, setSearchResults] = useState<any[]>([])
   const [note, setNote] = useState(() => localStorage.getItem('direct_note') || '')
   const [editingNote, setEditingNote] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [recording, setRecording] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<BlobPart[]>([])
 
   const visibleConversations = conversations.filter((item) => !hiddenConversationIds.includes(String(item._id || item.id)))
 
@@ -63,11 +84,18 @@ export default function MessagesPage() {
   }
 
   const fetchConversations = async () => {
+    const localConversations = localMessageStore.getConversations()
     try {
       const data = await messageApi.getConversations()
-      setConversations(getArray(data, 'conversations'))
+      const backendConversations = getArray(data, 'conversations')
+      const backendIds = new Set(backendConversations.map((item: any) => String(item._id || item.id)))
+      setConversations([
+        ...localConversations,
+        ...backendConversations.filter((item: any) => !backendIds.has(String(item._id || item.id)) || !localConversations.some((local: any) => String(local._id || local.id) === String(item._id || item.id))),
+      ])
     } catch (err) {
       console.error('Conversations yuklashda xatolik:', err)
+      setConversations(localConversations)
     }
   }
 
@@ -75,12 +103,18 @@ export default function MessagesPage() {
     const conversationId = conversation?._id || conversation?.id
     if (!conversationId) return
     if (!silent) setLoadingMessages(true)
+    const localMessages = localMessageStore.getMessages(String(conversationId))
     try {
       const data = await messageApi.getMessages(String(conversationId))
-      setMessages(getArray(data, 'messages'))
+      const backendMessages = getArray(data, 'messages')
+      const backendIds = new Set(backendMessages.map((item: any) => String(item._id || item.id)))
+      setMessages([
+        ...backendMessages,
+        ...localMessages.filter((item: any) => !backendIds.has(String(item._id || item.id))),
+      ])
     } catch (err) {
       console.error('Messages yuklashda xatolik:', err)
-      if (!silent) setMessages([])
+      if (!silent) setMessages(localMessages)
     } finally {
       if (!silent) setLoadingMessages(false)
     }
@@ -88,20 +122,40 @@ export default function MessagesPage() {
 
   useEffect(() => {
     fetchConversations()
-    const timer = window.setInterval(fetchConversations, 5000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(fetchConversations, 2500)
+    const onShared = () => fetchConversations()
+    window.addEventListener('instagram:shared-message', onShared)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('instagram:shared-message', onShared)
+    }
   }, [])
 
   useEffect(() => {
     if (!selectedConversation) return
     fetchMessages(selectedConversation)
-    const timer = window.setInterval(() => fetchMessages(selectedConversation, true), 2500)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(() => fetchMessages(selectedConversation, true), 1500)
+    const onShared = () => fetchMessages(selectedConversation, true)
+    window.addEventListener('instagram:shared-message', onShared)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('instagram:shared-message', onShared)
+    }
   }, [selectedConversation])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  useEffect(() => {
+    if (!messageText.trim()) {
+      setTyping(false)
+      return
+    }
+    setTyping(true)
+    const timer = window.setTimeout(() => setTyping(false), 1200)
+    return () => window.clearTimeout(timer)
+  }, [messageText])
 
   useEffect(() => {
     if (!search.trim()) {
@@ -154,6 +208,47 @@ export default function MessagesPage() {
     }
   }
 
+  const toggleVoiceRecording = async () => {
+    const conversationId = selectedConversation?._id || selectedConversation?.id
+    if (!conversationId) return
+
+    if (recording) {
+      recorderRef.current?.stop()
+      setRecording(false)
+      return
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const recorder = new MediaRecorder(stream)
+      audioChunksRef.current = []
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data)
+      }
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop())
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+        const optimisticMessage = {
+          _id: `voice-${Date.now()}`,
+          text: 'Voice message',
+          sender: currentUser,
+          isRead: false,
+          createdAt: new Date().toISOString(),
+          media: { url: URL.createObjectURL(blob), type: 'audio' },
+        }
+        setMessages((prev) => [...prev, optimisticMessage])
+        await messageApi.sendVoiceMessage(String(conversationId), blob, activeUser)
+        await fetchMessages(selectedConversation, true)
+        await fetchConversations()
+      }
+      recorderRef.current = recorder
+      recorder.start()
+      setRecording(true)
+    } catch (err) {
+      console.error('Voice yozishda xatolik:', err)
+    }
+  }
+
   const hideConversation = (conversationId: string) => {
     const next = [...hiddenConversationIds, conversationId]
     setHiddenConversationIds(next)
@@ -170,6 +265,7 @@ export default function MessagesPage() {
   }
 
   const activeUser = selectedConversation ? getOtherUser(selectedConversation) : null
+  const activeUserOnline = isUserOnline(activeUser)
 
   return (
     <div className="h-screen bg-[#0d0f12] text-white flex overflow-hidden max-md:h-[calc(100dvh-64px)] max-md:w-full">
@@ -235,8 +331,11 @@ export default function MessagesPage() {
             const active = String(selectedConversation?._id || selectedConversation?.id) === id
             return (
               <div key={id} className={`group flex items-center gap-3 rounded-2xl px-3 py-2.5 cursor-pointer transition ${active ? 'bg-[#262626]' : 'hover:bg-[#1a1a1a]'}`} onClick={() => setSelectedConversation(conversation)}>
-                <div className="w-[56px] h-[56px] rounded-full bg-[#333] overflow-hidden flex items-center justify-center shrink-0">
-                  {user?.avatar ? <img src={getFileUrl(user.avatar)} alt={user.username} className="w-full h-full object-cover" /> : <span className="text-[18px] font-bold">{user?.username?.charAt(0).toUpperCase()}</span>}
+                <div className="relative w-[56px] h-[56px] shrink-0">
+                  <div className="h-full w-full rounded-full bg-[#333] overflow-hidden flex items-center justify-center">
+                    {user?.avatar ? <img src={getFileUrl(user.avatar)} alt={user.username} className="w-full h-full object-cover" /> : <span className="text-[18px] font-bold">{user?.username?.charAt(0).toUpperCase()}</span>}
+                  </div>
+                  {isUserOnline(user) && <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-[#0d0f12] bg-[#31d158]" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[16px] truncate">{user?.username || 'User'}</p>
@@ -270,12 +369,15 @@ export default function MessagesPage() {
                 <button onClick={() => setSelectedConversation(null)} className="hidden max-md:flex h-9 w-9 items-center justify-center rounded-full hover:bg-[#1a1a1a]">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2"><path d="m15 18-6-6 6-6" /></svg>
                 </button>
-                <div className="w-[44px] h-[44px] rounded-full bg-[#333] overflow-hidden flex items-center justify-center">
-                  {activeUser?.avatar ? <img src={getFileUrl(activeUser.avatar)} alt={activeUser.username} className="w-full h-full object-cover" /> : <span className="text-[16px] font-bold">{activeUser?.username?.charAt(0).toUpperCase()}</span>}
+                <div className="relative w-[44px] h-[44px]">
+                  <div className="h-full w-full rounded-full bg-[#333] overflow-hidden flex items-center justify-center">
+                    {activeUser?.avatar ? <img src={getFileUrl(activeUser.avatar)} alt={activeUser.username} className="w-full h-full object-cover" /> : <span className="text-[16px] font-bold">{activeUser?.username?.charAt(0).toUpperCase()}</span>}
+                  </div>
+                  {activeUserOnline && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-[#0d0f12] bg-[#31d158]" />}
                 </div>
                 <div>
                   <p className="text-[16px] font-bold">{activeUser?.username || 'User'}</p>
-                  <p className="text-[12px] text-[#a8a8a8]">{activeUser?.fullName}</p>
+                  <p className="text-[12px] text-[#a8a8a8]">{typing ? 'typing...' : (activeUserOnline ? 'Active now' : (activeUser?.fullName || 'Offline'))}</p>
                 </div>
               </div>
               <div className="flex items-center gap-5 max-md:gap-3">
@@ -295,12 +397,28 @@ export default function MessagesPage() {
                   {messages.map((message) => {
                     const senderId = String(message.sender?._id || message.sender?.id || message.sender)
                     const mine = senderId === currentUserId
+                    const media = getMessageMedia(message)
                     return (
                       <div key={message._id || message.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                        <div className={`max-w-[58%] rounded-[22px] px-4 py-2.5 text-[16px] ${mine ? 'bg-[#4c5cff]' : 'bg-[#262a2f]'}`}>
-                          {message.text || message.content || ''}
+                        <div className={`max-w-[58%] overflow-hidden rounded-[22px] text-[16px] max-md:max-w-[78%] ${mine ? 'bg-[#4c5cff]' : 'bg-[#262a2f]'}`}>
+                          {media && (
+                            <div className="bg-black">
+                              {media.type === 'audio' ? (
+                                <audio src={media.url} controls className="w-[260px] max-w-full px-3 py-2" />
+                              ) : media.type === 'video' ? (
+                                <video src={media.url} controls playsInline className="max-h-[260px] w-full object-cover" />
+                              ) : (
+                                <img src={media.url} alt="shared media" className="max-h-[260px] w-full object-cover" />
+                              )}
+                            </div>
+                          )}
+                          {(message.text || message.content) && (
+                            <div className="px-4 py-2.5">
+                              {message.text || message.content || ''}
+                            </div>
+                          )}
                           {mine && (
-                            <div className="mt-1 text-right text-[12px] text-white/70">
+                            <div className="px-4 pb-2 text-right text-[12px] text-white/70">
                               {message.isRead ? 'Просмотрено' : 'Отправлено'}
                             </div>
                           )}
@@ -323,6 +441,17 @@ export default function MessagesPage() {
                   placeholder="Message..."
                   className="flex-1 bg-transparent text-[16px] text-white placeholder-[#a8a8a8] outline-none"
                 />
+                <button
+                  onClick={toggleVoiceRecording}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full transition ${recording ? 'bg-[#ed4956] text-white' : 'text-white hover:bg-[#1a1a1a]'}`}
+                  title={recording ? 'Stop voice' : 'Voice message'}
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <path d="M12 19v3" />
+                  </svg>
+                </button>
                 <button onClick={sendMessage} disabled={!messageText.trim()} className="text-[16px] font-semibold text-[#4c8dff] disabled:hidden">Send</button>
               </div>
             </div>

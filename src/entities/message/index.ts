@@ -1,1 +1,1 @@
-export { messageApi } from './api/messageApi'
+export { localMessageStore, messageApi } from './api/messageApi'

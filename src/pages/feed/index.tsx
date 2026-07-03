@@ -597,6 +597,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { postApi } from '@/entities/post'
 import { userApi } from '@/entities/user'
+import { messageApi } from '@/entities/message'
 import { api } from '@/shared/api/instance'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
@@ -627,6 +628,7 @@ interface StoryUser {
   username: string
   avatar?: string
   isOwn: boolean
+  isCloseFriends?: boolean
   stories: StoryItem[]
 }
 
@@ -637,6 +639,8 @@ interface StoryItem {
   caption?: string
   viewers?: any[]
   createdAt?: string
+  audience?: string
+  isCloseFriends?: boolean
 }
 
 const getArrayFromResponse = (data: any) => {
@@ -684,6 +688,8 @@ const normalizeStoryItem = (item: any): StoryItem | null => {
     caption: item?.caption || '',
     viewers: Array.isArray(item?.viewers) ? item.viewers : [],
     createdAt: item?.createdAt,
+    audience: item?.audience || item?.visibility || '',
+    isCloseFriends: Boolean(item?.isCloseFriends || item?.closeFriends || item?.audience === 'close_friends' || item?.visibility === 'close_friends'),
   }
 }
 
@@ -713,6 +719,7 @@ const normalizeStories = (data: any, currentUserId?: string | null): StoryUser[]
       username,
       avatar: user?.avatar || item?.avatar || firstStory?.author?.avatar,
       isOwn: !!currentUserId && id === String(currentUserId),
+      isCloseFriends: stories.some(story => story.isCloseFriends),
       stories,
     })
   })
@@ -728,6 +735,7 @@ export default function FeedPage() {
   const [viewerGroup, setViewerGroup] = useState<StoryUser | null>(null)
   const [viewerIndex, setViewerIndex] = useState(0)
   const [uploadingStory, setUploadingStory] = useState(false)
+  const [storyAudience, setStoryAudience] = useState<'public' | 'close_friends'>('public')
   const [loading, setLoading] = useState(false)
   const [viewedStoryIds, setViewedStoryIds] = useState<string[]>(() => readViewedStories())
   const [likedPosts, setLikedPosts] = useState<string[]>([])
@@ -742,6 +750,9 @@ export default function FeedPage() {
   const [storyReplyText, setStoryReplyText] = useState('')
   const [toastMessage, setToastMessage] = useState('')
   const [storyViewersOpen, setStoryViewersOpen] = useState(false)
+  const [sharePost, setSharePost] = useState<Post | null>(null)
+  const [shareQuery, setShareQuery] = useState('')
+  const [shareUsers, setShareUsers] = useState<any[]>([])
 
   // Post menu (Follow, Block, etc)
   const [postMenuOpen, setPostMenuOpen] = useState<string | null>(null)
@@ -759,6 +770,23 @@ export default function FeedPage() {
     fetchStories()
     fetchSuggestions()
   }, [])
+
+  useEffect(() => {
+    if (!sharePost) return
+    const timer = window.setTimeout(async () => {
+      try {
+        const res: any = shareQuery.trim()
+          ? await userApi.search(shareQuery.trim())
+          : await userApi.getSuggestions()
+        const raw = res?.data || res
+        setShareUsers(Array.isArray(raw) ? raw.slice(0, 8) : (raw?.users || raw?.data || []).slice(0, 8))
+      } catch {
+        setShareUsers([])
+      }
+    }, 250)
+
+    return () => window.clearTimeout(timer)
+  }, [sharePost, shareQuery])
 
   const fetchPosts = async () => {
     setLoading(true)
@@ -818,6 +846,7 @@ export default function FeedPage() {
         username: currentUsername || 'Your story',
         avatar: parsedUser?.avatar,
         isOwn: true,
+        isCloseFriends: false,
         stories: [],
       },
       ...items,
@@ -833,6 +862,9 @@ export default function FeedPage() {
       const formData = new FormData()
       formData.append('media', file)
       formData.append('caption', '')
+      formData.append('audience', storyAudience)
+      formData.append('visibility', storyAudience)
+      if (storyAudience === 'close_friends') formData.append('closeFriends', 'true')
       await api.post('/stories', formData)
       await fetchStories()
     } catch (err) {
@@ -899,15 +931,64 @@ export default function FeedPage() {
     window.setTimeout(() => setToastMessage(''), 1800)
   }
 
-  const handleStoryReaction = (reaction: string) => {
-    if (!viewerGroup) return
-    showToast(`${reaction} sent`)
+  const sendStoryMessage = async (text: string) => {
+    if (!viewerGroup || viewerGroup.isOwn) return
+    const story = viewerGroup.stories[viewerIndex]
+    const recipient = story.author || { _id: viewerGroup.id, username: viewerGroup.username, avatar: viewerGroup.avatar }
+    await messageApi.sendSharedMedia(String(recipient._id || viewerGroup.id), {
+      text,
+      storyId: story._id,
+      mediaUrl: getFileUrl(story.media.url),
+      mediaType: story.media.type,
+      caption: text,
+      recipient,
+    })
   }
 
-  const handleStoryReply = () => {
+  const handleStoryReaction = async (reaction: string) => {
+    if (!viewerGroup) return
+    try {
+      await sendStoryMessage(`${reaction} reacted to your story`)
+      showToast(`${reaction} sent`)
+    } catch (err) {
+      console.error('Story reaction xatolik:', err)
+      showToast('Reaction failed')
+    }
+  }
+
+  const handleStoryReply = async () => {
     if (!storyReplyText.trim()) return
+    const text = storyReplyText.trim()
     setStoryReplyText('')
-    showToast('Reply sent')
+    try {
+      await sendStoryMessage(text)
+      showToast('Reply sent')
+    } catch (err) {
+      console.error('Story reply xatolik:', err)
+      showToast('Reply failed')
+    }
+  }
+
+  const handleShareToUser = async (user: any) => {
+    if (!sharePost) return
+    const media = sharePost.media?.[0]
+    setSharePost(null)
+    setShareQuery('')
+    showToast('Sending...')
+    try {
+      await messageApi.sendSharedMedia(String(user._id || user.id), {
+        text: sharePost.caption || 'Shared a post',
+        postId: sharePost._id,
+        mediaUrl: media ? getFileUrl(media.url) : '',
+        mediaType: media?.type === 'video' ? 'video' : 'image',
+        caption: sharePost.caption,
+        recipient: user,
+      })
+      showToast(`Sent to ${user.username || 'user'}`)
+    } catch (err) {
+      console.error('Feed share xatolik:', err)
+      showToast('Send failed')
+    }
   }
 
   // Like/Unlike
@@ -1058,7 +1139,7 @@ export default function FeedPage() {
   }
 
   return (
-    <div className="flex justify-center gap-38 px- py-6 bg-[#0d0f12] min-h-screen overflow-x-hidden max-md:block max-md:px-0 max-md:py-3">
+    <div className="flex justify-center gap-38 px-6 py-6 bg-[#0d0f12] min-h-screen overflow-x-hidden max-md:block max-md:px-0 max-md:py-3">
       {toastMessage && (
         <div className="fixed left-1/2 top-5 z-[120] -translate-x-1/2 rounded-lg bg-[#262626] px-4 py-2 text-[13px] text-white shadow-lg">
           {toastMessage}
@@ -1067,10 +1148,32 @@ export default function FeedPage() {
       <div className="w-full max-w-[470px] max-md:mx-auto max-md:max-w-none max-md:px-3">
         {/* Stories */}
         <div className="-ml-[50px] pb-3">
+          <div className="mb-3 flex w-[590px] items-center justify-between max-md:w-full max-md:px-2">
+            <div className="flex rounded-full bg-[#1a1a1a] p-1 text-[12px] font-semibold text-white">
+              <button
+                onClick={() => setStoryAudience('public')}
+                className={`rounded-full px-3 py-1.5 transition ${storyAudience === 'public' ? 'bg-[#363636]' : 'text-[#a8a8a8]'}`}
+              >
+                Public
+              </button>
+              <button
+                onClick={() => setStoryAudience('close_friends')}
+                className={`rounded-full px-3 py-1.5 transition ${storyAudience === 'close_friends' ? 'bg-[#1f7a3a] text-white' : 'text-[#a8a8a8]'}`}
+              >
+                Close friends
+              </button>
+            </div>
+            {storyAudience === 'close_friends' && (
+              <span className="rounded-full bg-[#1f7a3a]/20 px-3 py-1 text-[12px] font-semibold text-[#65d981]">
+                Green story
+              </span>
+            )}
+          </div>
           <div className="flex gap-4 pb-4 mb-4 overflow-x-auto scrollbar-hide w-[590px] flex-nowrap">
             {stories.map((s) => {
               const hasStory = s.stories.length > 0
               const isViewed = hasStory && s.stories.every(story => viewedStoryIds.includes(story._id))
+              const closeFriendsStory = s.isCloseFriends || s.stories.some(story => story.isCloseFriends)
               return (
               <div
                 key={s.id}
@@ -1083,7 +1186,7 @@ export default function FeedPage() {
                   }
                 }}
               >
-                <div className={`w-21 h-21 rounded-full p-[3px] ${hasStory ? (isViewed ? 'bg-[#3a3a3a]' : 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]') : 'bg-[#363636]'}`}>
+                <div className={`w-21 h-21 rounded-full p-[3px] ${hasStory ? (isViewed ? 'bg-[#3a3a3a]' : closeFriendsStory ? 'bg-[#1fdd55]' : 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]') : 'bg-[#363636]'}`}>
                   <div className="w-full h-full rounded-full bg-[#1a1a1a] p-[1px]">
                     <div className="w-full h-full rounded-full overflow-hidden bg-[#262626] flex items-center justify-center">
                       {s.avatar ? (
@@ -1253,7 +1356,7 @@ export default function FeedPage() {
                       </button>
 
                       {/* Send */}
-                      <button className="hover:opacity-70 transition">
+                      <button onClick={() => setSharePost(post)} className="hover:opacity-70 transition">
                         <img src="/imgs/send.png" alt="send" className="w-[26px] h-[24px]" />
                       </button>
                     </div>
@@ -1595,6 +1698,38 @@ export default function FeedPage() {
               >
                 Post
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sharePost && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70" onClick={() => setSharePost(null)}>
+          <div className="w-[430px] overflow-hidden rounded-2xl bg-[#1c1c1c]" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-[#2a2a2a] px-4 py-3 text-center text-[16px] font-semibold text-white">Share</div>
+            <div className="border-b border-[#2a2a2a] px-4 py-3">
+              <input
+                value={shareQuery}
+                onChange={(e) => setShareQuery(e.target.value)}
+                placeholder="Search"
+                className="w-full rounded-lg bg-[#262626] px-4 py-2 text-[14px] text-white outline-none placeholder-[#a8a8a8]"
+              />
+            </div>
+            <div className="max-h-[360px] overflow-y-auto p-3">
+              {shareUsers.length === 0 ? (
+                <p className="py-8 text-center text-[14px] text-[#a8a8a8]">User topilmadi.</p>
+              ) : shareUsers.map((user) => (
+                <button key={user._id || user.id} onClick={() => handleShareToUser(user)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-[#262626]">
+                  <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#363636] text-[13px] font-bold text-white">
+                    {user.avatar ? <img src={getFileUrl(user.avatar)} alt={user.username} className="h-full w-full object-cover" /> : user.username?.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[14px] font-semibold text-white">{user.username}</p>
+                    {user.fullName && <p className="truncate text-[12px] text-[#a8a8a8]">{user.fullName}</p>}
+                  </div>
+                  <span className="rounded-lg bg-[#0095f6] px-4 py-1.5 text-[13px] font-semibold text-white">Send</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

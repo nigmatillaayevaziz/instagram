@@ -10118,7 +10118,7 @@ export default function ProfilePage() {
               <p className="text-[14px] text-[#a8a8a8] mb-4">Are you sure you want to log out?</p>
             </div>
             <div className="border-t border-[#2a2a2a]">
-              <button onClick={() => { session.clear(); navigate('/login') }} className="w-full py-3.5 text-[14px] font-bold text-red-500 border-b border-[#2a2a2a] hover:bg-[#2a2a2a] transition cursor-pointer">Log out</button>
+              <button onClick={() => { session.clear(); navigate('/login')  }} className="w-full py-3.5 text-[14px] font-bold text-red-500 border-b border-[#2a2a2a] hover:bg-[#2a2a2a] transition cursor-pointer">Log out</button>
               <button onClick={() => setLogoutModal(false)} className="w-full py-3.5 text-[14px] font-normal text-white hover:bg-[#2a2a2a] transition cursor-pointer">Cancel</button>
             </div>
           </div>

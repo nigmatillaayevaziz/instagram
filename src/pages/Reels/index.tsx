@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { postApi } from '@/entities/post'
+import { userApi } from '@/entities/user'
+import { messageApi } from '@/entities/message'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
 const REEL_LIKES_KEY = 'instagram_reel_liked_ids'
@@ -70,6 +72,9 @@ export default function ReelsPage() {
   const [heartPostId, setHeartPostId] = useState('')
   const [muted, setMuted] = useState(true)
   const [reelProgress, setReelProgress] = useState<Record<string, number>>({})
+  const [sharePost, setSharePost] = useState<ReelPost | null>(null)
+  const [shareQuery, setShareQuery] = useState('')
+  const [shareUsers, setShareUsers] = useState<any[]>([])
 
   const currentUserData = localStorage.getItem('user_data')
   const currentUser = currentUserData ? JSON.parse(currentUserData) : null
@@ -196,7 +201,51 @@ export default function ReelsPage() {
     }
   }
 
+  useEffect(() => {
+    if (!sharePost) return
+    const timer = window.setTimeout(async () => {
+      try {
+        const res: any = shareQuery.trim()
+          ? await userApi.search(shareQuery.trim())
+          : await userApi.getSuggestions()
+        const raw = res?.data || res
+        setShareUsers(Array.isArray(raw) ? raw.slice(0, 8) : (raw?.users || raw?.data || []).slice(0, 8))
+      } catch {
+        setShareUsers([])
+      }
+    }, 250)
+
+    return () => window.clearTimeout(timer)
+  }, [sharePost, shareQuery])
+
   const handleShare = async (post: ReelPost) => {
+    setSharePost(post)
+    setShareQuery('')
+  }
+
+  const handleShareToUser = async (user: any) => {
+    if (!sharePost) return
+    const video = getVideo(sharePost)
+    setSharePost(null)
+    setShareQuery('')
+    try {
+      await messageApi.sendSharedMedia(String(user._id || user.id), {
+        text: sharePost.caption || 'Shared a reel',
+        postId: sharePost._id,
+        mediaUrl: getFileUrl(video?.url),
+        mediaType: 'video',
+        caption: sharePost.caption,
+        recipient: user,
+      })
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+      setShareCounts(prev => ({ ...prev, [sharePost._id]: (prev[sharePost._id] || 0) + 1 }))
+    } catch (err) {
+      console.error('Reel share xatolik:', err)
+    }
+  }
+
+  const handleNativeShare = async (post: ReelPost) => {
     const url = `${window.location.origin}/p/${post._id}`
     try {
       if (navigator.share) {
@@ -449,6 +498,38 @@ export default function ReelsPage() {
                 className="flex-1 bg-transparent text-[14px] outline-none placeholder-[#a8a8a8]"
               />
               <button onClick={handleAddComment} disabled={!commentText.trim() || commentLoading} className="text-[14px] font-semibold text-[#0095f6] disabled:opacity-40">Post</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sharePost && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70" onClick={() => setSharePost(null)}>
+          <div className="w-[430px] overflow-hidden rounded-2xl bg-[#1c1c1c]" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-[#2a2a2a] px-4 py-3 text-center text-[16px] font-semibold">Share</div>
+            <div className="border-b border-[#2a2a2a] px-4 py-3">
+              <input
+                value={shareQuery}
+                onChange={(e) => setShareQuery(e.target.value)}
+                placeholder="Search"
+                className="w-full rounded-lg bg-[#262626] px-4 py-2 text-[14px] outline-none placeholder-[#a8a8a8]"
+              />
+            </div>
+            <div className="max-h-[360px] overflow-y-auto p-3">
+              {shareUsers.length === 0 ? (
+                <p className="py-8 text-center text-[14px] text-[#a8a8a8]">User topilmadi.</p>
+              ) : shareUsers.map((user) => (
+                <button key={user._id || user.id} onClick={() => handleShareToUser(user)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-[#262626]">
+                  <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-[#363636] text-[13px] font-bold">
+                    {user.avatar ? <img src={getFileUrl(user.avatar)} alt={user.username} className="h-full w-full object-cover" /> : user.username?.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[14px] font-semibold">{user.username}</p>
+                    {user.fullName && <p className="truncate text-[12px] text-[#a8a8a8]">{user.fullName}</p>}
+                  </div>
+                  <span className="rounded-lg bg-[#0095f6] px-4 py-1.5 text-[13px] font-semibold">Send</span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

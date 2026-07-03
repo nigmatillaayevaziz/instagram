@@ -89,6 +89,7 @@ import { useNavigate } from 'react-router-dom'
 import { PATHS } from '@/shared/config/routes'
 import { postApi } from '@/entities/post'
 import { userApi } from '@/entities/user'
+import { messageApi } from '@/entities/message'
 
 const BASE_URL = 'https://adetal-ff-production.up.railway.app'
 
@@ -302,10 +303,27 @@ export default function ExplorePage() {
     return () => window.clearTimeout(timer)
   }, [shareQuery, sharePost])
 
-  const handleShareToUser = (user: any) => {
+  const handleShareToUser = async (user: any) => {
+    if (!sharePost) return
+    const media = getActiveMedia(sharePost)
+    const mediaUrl = getFileUrl(media?.url)
     setSharePost(null)
     setShareQuery('')
-    showToast(`Sent to ${user.username || 'user'}`)
+    showToast('Sending...')
+    try {
+      await messageApi.sendSharedMedia(String(user._id || user.id), {
+        text: sharePost.caption || 'Shared a post',
+        postId: sharePost._id,
+        mediaUrl,
+        mediaType: media?.type === 'video' ? 'video' : 'image',
+        caption: sharePost.caption,
+        recipient: user,
+      })
+      showToast(`Sent to ${user.username || 'user'}`)
+    } catch (err) {
+      console.error('Explore share xatolik:', err)
+      showToast('Send failed')
+    }
   }
 
   return (

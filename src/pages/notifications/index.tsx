@@ -106,8 +106,13 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     fetchNotifications()
-    const timer = window.setInterval(fetchNotifications, 10000)
-    return () => window.clearInterval(timer)
+    const timer = window.setInterval(fetchNotifications, 3500)
+    const onFocus = () => fetchNotifications()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
   }, [])
 
   const markRead = async () => {
